@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from chapter.imports import import_chapter
 from chapter.revisions import install_revision_tables
 from chapter.word_origins import install_origin_table
+from audition.storage import install_audition_tables
 from production.api import post_json, running_http, serve_http
 from production.issue import install_sheet_tables
 from review.decisions import install_review_tables
@@ -51,6 +52,7 @@ def initialize_workshop(db):
         install_take_tables(db)
         install_review_tables(db)
         install_sheet_tables(db)
+        install_audition_tables(db)
         db.execute('''
             CREATE TABLE IF NOT EXISTS workshop_seeds (
                 seed_name TEXT PRIMARY KEY NOT NULL,

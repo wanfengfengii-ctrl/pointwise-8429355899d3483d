@@ -39,7 +39,38 @@ def install_sheet_tables(db):
     ''')
 
 
-def publish_sheet(db, chapter_id, revision_id, take_ids):
+def _store_sheet(db, chapter_id, revision_id, words, lines):
+    sheet_id = db.execute('INSERT INTO sheets(chapter_id, revision_id, words) VALUES (?, ?, ?)',
+                          (chapter_id, revision_id, json.dumps(words, ensure_ascii=False))).lastrowid
+    db.executemany('INSERT INTO sheet_lines(sheet_id, line_number, frozen_line) VALUES (?, ?, ?)',
+                   ((sheet_id, line['line_number'], json.dumps(line)) for line in lines))
+    return IssuedSheet(sheet_id, chapter_id, revision_id, words, lines)
+
+
+def _publish_audition_sheet(db, chapter_id, revision_id, audition_id):
+    from audition.service import ensure_audition_publishable
+
+    entries = ensure_audition_publishable(db, chapter_id, revision_id, audition_id)
+    revision = get_revision(db, chapter_id, revision_id)
+    words = tuple(word.text for word in revision.words)
+    lines = tuple({
+        'line_number': number,
+        'range': [position, position + 1],
+        'take_id': take.take_id,
+        'source': take.source(),
+        'audition_receipt_id': receipt_id,
+    } for number, (position, take, receipt_id) in enumerate(entries, 1))
+    return _store_sheet(db, chapter_id, revision_id, words, lines)
+
+
+def publish_sheet(db, chapter_id, revision_id, take_ids=None, audition_id=None):
+    if audition_id is not None:
+        if take_ids is not None:
+            raise WorkshopError(400, 'invalid_selection',
+                                'Choose either take_ids or audition_id, not both')
+        return _publish_audition_sheet(db, chapter_id, revision_id, audition_id)
+    if take_ids is None:
+        raise WorkshopError(400, 'invalid_selection', 'Provide take_ids or audition_id')
     revision = get_revision(db, chapter_id, revision_id)
     head_id = get_head_id(db, chapter_id)
     if head_id != revision_id:
@@ -51,10 +82,6 @@ def publish_sheet(db, chapter_id, revision_id, take_ids):
         raise WorkshopError(422, 'incomplete', 'Selected takes do not cover the revision exactly',
                             revision_id=revision_id, **assembly.problems())
     words = tuple(word.text for word in revision.words)
-    sheet_id = db.execute('INSERT INTO sheets(chapter_id, revision_id, words) VALUES (?, ?, ?)',
-                          (chapter_id, revision_id, json.dumps(words, ensure_ascii=False))).lastrowid
     lines = tuple({'line_number': number, **take.as_json()}
                   for number, take in enumerate(assembly.lines, 1))
-    db.executemany('INSERT INTO sheet_lines(sheet_id, line_number, frozen_line) VALUES (?, ?, ?)',
-                   ((sheet_id, line['line_number'], json.dumps(line)) for line in lines))
-    return IssuedSheet(sheet_id, chapter_id, revision_id, words, lines)
+    return _store_sheet(db, chapter_id, revision_id, words, lines)

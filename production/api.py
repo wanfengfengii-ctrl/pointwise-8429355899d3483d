@@ -11,6 +11,7 @@ from chapter.edits import edit_chapter
 from chapter.imports import import_chapter
 from chapter.reading import get_current_revision, get_revision
 from chapter.revisions import WorkshopError
+from audition.service import dispatch_audition
 from production.history import get_sheet
 from production.issue import publish_sheet
 from review.decisions import get_review, review_take
@@ -65,6 +66,16 @@ _ROUTES = {
 def dispatch_request(db, method, path, body):
     if method != 'POST':
         return 405, {'error': 'method_not_allowed', 'message': 'Use POST with a JSON object'}
+    if path == '/audition':
+        if not isinstance(body, dict):
+            return 400, {'error': 'invalid_request', 'message': 'Expected a JSON object'}
+        try:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                status, response = dispatch_audition(db, body)
+        except WorkshopError as error:
+            return error.status, error.body
+        return status, response
     route = _ROUTES.get(path)
     if route is None:
         return 404, {'error': 'route_not_found', 'message': 'Unknown workshop route'}
